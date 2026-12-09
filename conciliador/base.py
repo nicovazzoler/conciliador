@@ -738,8 +738,17 @@ def guardar_cotizaciones(motor: Engine, filas: Iterable[cotizaciones.CotizacionL
 
 
 def asignar_cotizaciones(motor: Engine) -> None:
-    """Completa los movimientos sin cotización. Los que ya tienen una no cambian."""
+    """Completa los USD: lo que ya está en dólares, enseguida; lo demás, cuando hay cotización.
+
+    Los que ya tienen cotización no cambian. A los dólares igual se les guarda la del día,
+    porque el tope diario y los gastos grandes se miden en pesos.
+    """
     with Session(motor) as sesion, sesion.begin():
+        sesion.execute(
+            update(Movimiento)
+            .where(Movimiento.moneda == "USD", Movimiento.usd_centavos.is_(None))
+            .values(usd_centavos=Movimiento.monto_centavos)
+        )
         guardadas = sesion.execute(
             select(Cotizacion.fecha, Cotizacion.venta_centavos).order_by(Cotizacion.fecha)
         ).all()

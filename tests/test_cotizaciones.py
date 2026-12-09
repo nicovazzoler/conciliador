@@ -121,3 +121,38 @@ def test_el_demo_queda_completo_en_usd(tmp_path):
     importar_carpeta(DEMO, motor)
     actualizar_cotizaciones(motor, lambda: [cotizacion(date(2026, 8, 1), 100_000), cotizacion(date(2026, 11, 30), 100_000)])
     assert base.contar_sin_usd(motor) == 0
+
+
+def sin_conexion():
+    raise OSError("sin red")
+
+
+def test_un_gasto_en_dolares_no_espera_la_cotizacion(tmp_path):
+    """Ya está en dólares: sin el dólar del día igual se sabe cuánto es en USD."""
+    motor = base.conectar(tmp_path / "p.db")
+    guardar(motor, "nube", JUEVES, -5_250, moneda="USD")
+    actualizar_cotizaciones(motor, sin_conexion)
+    nube = buscar(motor, "nube")
+    assert (nube.usd_centavos, nube.cotizacion_centavos) == (-5_250, None)
+    assert base.contar_sin_usd(motor) == 0
+
+
+def test_cuando_llega_la_cotizacion_el_gasto_en_dolares_no_cambia(tmp_path):
+    """La cotización se guarda igual: el tope diario y los gastos grandes se miden en pesos."""
+    motor = base.conectar(tmp_path / "p.db")
+    guardar(motor, "nube", JUEVES, -5_250, moneda="USD")
+    actualizar_cotizaciones(motor, sin_conexion)
+    actualizar_cotizaciones(motor, lambda: [cotizacion(JUEVES, 150_000)])
+    nube = buscar(motor, "nube")
+    assert (nube.usd_centavos, nube.cotizacion_centavos) == (-5_250, 150_000)
+
+
+def test_sin_cotizaciones_la_demo_ya_tiene_sus_dolares(tmp_path):
+    """Noviembre de la demo: lo pagado en dólares cuenta; lo que está en pesos sigue sin USD."""
+    motor = base.conectar(tmp_path / "p.db")
+    importar_carpeta(DEMO, motor)
+    actualizar_cotizaciones(motor, sin_conexion)
+    (totales,) = base.consultar(motor, "totales", mes="2026-11")
+    assert totales["dolares_centavos"] > 0
+    assert totales["total_usd_centavos"] == totales["dolares_centavos"]
+    assert 0 < totales["sin_usd"] < totales["movimientos"]
